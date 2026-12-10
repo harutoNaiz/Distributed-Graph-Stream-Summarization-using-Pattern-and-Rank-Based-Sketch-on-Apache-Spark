@@ -1,11 +1,46 @@
 # Distributed Graph Stream Processing using Adaptive Hash Sketch on Apache Spark
 
+[![ci](https://github.com/harutoNaiz/Distributed-Graph-Stream-Summarization-using-Pattern-and-Rank-Based-Sketch-on-Apache-Spark/actions/workflows/ci.yml/badge.svg)](https://github.com/harutoNaiz/Distributed-Graph-Stream-Summarization-using-Pattern-and-Rank-Based-Sketch-on-Apache-Spark/actions/workflows/ci.yml)
+
 <h4>Check Out the Explanation and Demonstration Here for a Better Understanding ⬇️ </h4> <pre><a href="https://youtu.be/oTdzWLTgmnw" target="_blank"><code>https://youtu.be/oTdzWLTgmnw</code></a></pre>
 
 <p>
-A scalable, memory-efficient system for <b>real-time processing and querying of massive graph streams</b>. 
+A system for <b>real-time processing and querying of graph streams</b>. 
 This project introduces a novel adaptive hash-based approach
 to distributed graph stream processing using <b>Apache Spark</b>, enabling low-latency analytics over high-throughput streaming graph data.
+</p>
+
+<hr>
+
+<h2>Measured against exact answers (December 2026)</h2>
+
+<p>
+I came back to this project and checked it against ground truth: <code>scripts/measure.py</code> streams the first 5,000
+edges of the bundled web-NotreDame graph (each edge 1-3 times, seeded, so every edge has a known weight) into a sketch
+of width 30, depth 2, and queries every edge.
+</p>
+
+<table>
+  <tr><th></th><th>before</th><th>after the fix</th></tr>
+  <tr><td>edges the sketch can't find (lost on insert)</td><td>21%</td><td><b>0%</b></td></tr>
+  <tr><td>weights returned exactly</td><td>28%</td><td><b>100%</b></td></tr>
+  <tr><td>memory (Python allocations) vs a plain dict of exact weights</td><td>0.4 MB vs 0.14 MB</td><td>0.7 MB vs 0.14 MB</td></tr>
+  <tr><td>updates per second (one laptop core)</td><td>547</td><td>927</td></tr>
+</table>
+
+<p>Two bugs, both fixed with tests (<code>tests/test_sketch.py</code>, which fail on the old code):</p>
+<ul>
+  <li><b>Inserts were silently dropped.</b> An edge whose candidate cells were all full was discarded unless more than 80% of
+  all cells were full. It now goes to an exact overflow table, or triggers the expansion as before.</li>
+  <li><b>Weights were averaged.</b> A cell kept one weight for up to 3 edges, and a query returned that weight divided by the
+  number of edges in the cell. Each stored edge now keeps its own weight.</li>
+</ul>
+
+<p>
+What the numbers also say: this structure stores every edge's key exactly, so it is a hash index, not a compact
+(lossy) sketch, and it uses more memory than a dictionary. A sketch that saves memory gives up exactness, as a
+Count-Min sketch or GSS does. Raw results: <code>results/before.json</code>, <code>results/after.json</code>. CI runs the
+tests and the measurement on every push.
 </p>
 
 <hr>
@@ -69,12 +104,12 @@ To estimate the weight of an edge <code>(s, d)</code>:
 <ol>
   <li>Compute hash patterns for both nodes across all hash functions</li>
   <li>Search for the edge in corresponding cells</li>
-  <li>Sum the proportional weights from all matching cells</li>
+  <li>Return the weight stored with that edge (exact), or 0 if it was never seen</li>
 </ol>
 
 <h3>5. Reachability Query</h3>
 <p>
-Given nodes <code>A</code> and <code>C</code>, we scan all hash tables to find if the edge <code>A → C</code> exists in any cell. The adaptive hash structure ensures comprehensive coverage with minimal false negatives.
+Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <code>A → C</code> has been seen, by looking in that edge's own cells (and the overflow table). It answers direct edges only, not multi-hop paths.
 </p>
 
 <h3>Applications</h3>
@@ -158,3 +193,11 @@ Server responds:
   Occupied Cells: 470953/5000000
   Occupancy Rate: 9.42%
 </code></pre>
+
+<hr>
+
+<h2>AI assistance</h2>
+<p>
+The 2025 code is mine. The December 2026 audit (the measurement script, the two fixes, the tests and CI) was done with
+Claude Code (Anthropic's coding agent), under the rule that every number in this README comes from a committed result.
+</p>

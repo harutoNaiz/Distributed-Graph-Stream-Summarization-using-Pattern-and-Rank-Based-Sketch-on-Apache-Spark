@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q numpy pytest
+      - run: python -m pytest -q tests
+      - name: Measure against exact answers
+        run: |
+          python scripts/measure.py --edges 5000 --width 30 --depth 2 --json measured.json | grep -v ADAPTIVE
+          python -c "import json; r = json.load(open('measured.json')); assert r['dropped'] == 0 and r['weight_exact_pct'] == 100.0, r"

@@ -9,6 +9,9 @@ class AdaptiveHashSketch:
         self.conflict_limit = conflict_limit
         self.current_hash_count = depth
         self.gM = {}
+        # Edges that found no free cell while the table wasn't crowded enough to expand. Kept exactly, so an
+        # insert is never lost (before this, such edges were silently dropped).
+        self.overflow = {}
         self._initialize_matrix()
 
     def _initialize_matrix(self):
@@ -46,14 +49,10 @@ class AdaptiveHashSketch:
         for k in range(min(self.current_hash_count - self.depth, len(self.gM))):
             for i in range(self.width):
                 for j in range(self.width):
-                    cell = self.gM[k][i, j]
-                    for edge_pair in cell['list']:
-                        if len(edge_pair) >= 2:
-                            all_edges.append({
-                                'source': edge_pair[0],
-                                'dest': edge_pair[1],
-                                'weight': cell['weight'] / len(cell['list'])
-                            })
+                    for source, dest, weight in self.gM[k][i, j]['list']:
+                        all_edges.append({'source': source, 'dest': dest, 'weight': weight})
+        all_edges += [{'source': s, 'dest': d, 'weight': w} for (s, d), w in self.overflow.items()]
+        self.overflow = {}
         self._clear_old_data()
         if all_edges:
             self.update(all_edges)
@@ -98,65 +97,50 @@ class AdaptiveHashSketch:
                     self._initialize_matrix()
 
                 cell = self.gM[i][x, y]
-                edge_exists = any(pair[0] == source and pair[1] == dest 
-                                  for pair in cell['list'] if len(pair) >= 2)
+                entry = next((e for e in cell['list'] if e[0] == source and e[1] == dest), None)
 
-                if edge_exists:
+                if entry is not None:
+                    entry[2] += weight
                     cell['weight'] += weight
                     edge_placed = True
                     break
                 elif len(cell['list']) < self.conflict_limit:
                     cell['weight'] += weight
-                    cell['list'].append((source, dest))
+                    cell['list'].append([source, dest, weight])
                     edge_placed = True
                     break
 
             if not edge_placed:
-                if self._check_collision_rate():
+                if (source, dest) in self.overflow:
+                    self.overflow[(source, dest)] += weight
+                elif self._check_collision_rate():
                     self._expand_hash_functions()
                     self.update([row])
+                else:
+                    self.overflow[(source, dest)] = weight
 
-    def edge_query(self, source, dest):
-        source = str(source)
-        dest = str(dest)
+    def _find(self, source, dest):
+        """The stored weight of edge (source, dest), or None if it was never inserted."""
+        if (source, dest) in self.overflow:
+            return self.overflow[(source, dest)]
         src_pattern = self._pattern_hash(source)
         dest_pattern = self._pattern_hash(dest)
-        total_weight = 0.0
-        found = False
-
         for i in range(self.current_hash_count):
-            if i >= len(src_pattern) or i >= len(dest_pattern):
-                src_pattern = self._pattern_hash(source, self.current_hash_count)
-                dest_pattern = self._pattern_hash(dest, self.current_hash_count)
-
             if i not in self.gM:
                 continue
+            for e in self.gM[i][src_pattern[i], dest_pattern[i]]['list']:
+                if e[0] == source and e[1] == dest:
+                    return e[2]
+        return None
 
-            x, y = src_pattern[i], dest_pattern[i]
-            cell = self.gM[i][x, y]
-
-            for pair in cell['list']:
-                if len(pair) >= 2 and pair[0] == source and pair[1] == dest:
-                    edge_weight = cell['weight'] / len(cell['list']) if len(cell['list']) > 0 else 0
-                    total_weight += edge_weight
-                    found = True
-                    break
-
-        return float(total_weight) if found else 0.0
+    def edge_query(self, source, dest):
+        """The edge's accumulated weight (exact: each stored edge keeps its own weight), or 0.0 if never seen."""
+        w = self._find(str(source), str(dest))
+        return float(w) if w is not None else 0.0
 
     def reachability_query(self, source, dest):
-        source = str(source)
-        dest = str(dest)
-        for i in range(self.current_hash_count):
-            if i not in self.gM:
-                continue
-            for x in range(self.width):
-                for y in range(self.width):
-                    cell = self.gM[i][x, y]
-                    for pair in cell['list']:
-                        if len(pair) >= 2 and pair[0] == source and pair[1] == dest:
-                            return True
-        return False
+        """Whether the direct edge source -> dest has been seen (a lookup in the edge's own cells, not a scan)."""
+        return self._find(str(source), str(dest)) is not None
 
     def get_stats(self):
         total_edges = 0
@@ -174,8 +158,11 @@ class AdaptiveHashSketch:
                         occupied_cells += 1
                         total_edges += len(cell['list'])
                         total_weight += cell['weight']
+        total_edges += len(self.overflow)
+        total_weight += sum(self.overflow.values())
         return {
             'hash_functions': self.current_hash_count,
+            'overflow_edges': len(self.overflow),
             'total_edges': total_edges,
             'total_weight': total_weight,
             'occupied_cells': occupied_cells,

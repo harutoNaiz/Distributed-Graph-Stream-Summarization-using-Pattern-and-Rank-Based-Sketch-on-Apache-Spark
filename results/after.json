@@ -1,0 +1,16 @@
+{
+  "edges_distinct": 5000,
+  "updates": 9903,
+  "width": 30,
+  "depth": 2,
+  "conflict_limit": 3,
+  "hash_functions_end": 2,
+  "dropped": 0,
+  "dropped_pct": 0.0,
+  "weight_exact_pct": 100.0,
+  "weight_mean_rel_err_pct": 0.0,
+  "sketch_mb": 0.7,
+  "exact_dict_mb": 0.14,
+  "ingest_s": 10.7,
+  "updates_per_s": 927
+}
