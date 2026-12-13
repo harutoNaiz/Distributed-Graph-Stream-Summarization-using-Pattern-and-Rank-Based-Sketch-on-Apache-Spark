@@ -2,12 +2,12 @@
 
 [![ci](https://github.com/harutoNaiz/Distributed-Graph-Stream-Summarization-using-Pattern-and-Rank-Based-Sketch-on-Apache-Spark/actions/workflows/ci.yml/badge.svg)](https://github.com/harutoNaiz/Distributed-Graph-Stream-Summarization-using-Pattern-and-Rank-Based-Sketch-on-Apache-Spark/actions/workflows/ci.yml)
 
-<h4>Check Out the Explanation and Demonstration Here for a Better Understanding ⬇️ </h4> <pre><a href="https://youtu.be/oTdzWLTgmnw" target="_blank"><code>https://youtu.be/oTdzWLTgmnw</code></a></pre>
+<h4>Video walkthrough</h4> <pre><a href="https://youtu.be/oTdzWLTgmnw" target="_blank"><code>https://youtu.be/oTdzWLTgmnw</code></a></pre>
 
 <p>
 A system for <b>real-time processing and querying of graph streams</b>. 
-This project introduces a novel adaptive hash-based approach
-to distributed graph stream processing using <b>Apache Spark</b>, enabling low-latency analytics over high-throughput streaming graph data.
+Edges stream in through <b>Apache Spark</b> Structured Streaming into an adaptive hash index, which answers edge-weight
+and direct-edge queries over TCP.
 </p>
 
 <hr>
@@ -25,7 +25,7 @@ of width 30, depth 2, and queries every edge.
   <tr><td>edges the sketch can't find (lost on insert)</td><td>21%</td><td><b>0%</b></td></tr>
   <tr><td>weights returned exactly</td><td>28%</td><td><b>100%</b></td></tr>
   <tr><td>memory (Python allocations) vs a plain dict of exact weights</td><td>0.4 MB vs 0.14 MB</td><td>0.7 MB vs 0.14 MB</td></tr>
-  <tr><td>updates per second (one laptop core)</td><td>547</td><td>927</td></tr>
+  <tr><td>updates per second (single-threaded, the machine that produced <code>results/*.json</code>)</td><td>560</td><td>927</td></tr>
 </table>
 
 <p>Two bugs, both fixed with tests (<code>tests/test_sketch.py</code>, which fail on the old code):</p>
@@ -53,7 +53,7 @@ Our system processes a dynamic graph stream <code>S = {e₁, e₂, ..., eₜ}</c
 
 <ul>
   <li>Unlike static methods, this system supports <b>real-time updates and queries</b> on continuously evolving graphs.</li>
-  <li>We introduce a self-designed <b>adaptive hash sketch</b> that dynamically expands its hash space to handle collisions while maintaining query accuracy.</li>
+  <li>We introduce a self-designed <b>adaptive hash index</b> (called a "sketch" in the code) that dynamically expands its hash space to handle collisions while maintaining query accuracy.</li>
 </ul>
 
 <p style="text-align: center;">
@@ -112,7 +112,7 @@ To estimate the weight of an edge <code>(s, d)</code>:
 Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <code>A → C</code> has been seen, by looking in that edge's own cells (and the overflow table). It answers direct edges only, not multi-hop paths.
 </p>
 
-<h3>Applications</h3>
+<h3>Possible applications (not tested here)</h3>
 <ul>
   <li>Social networks: connection strength estimation, relationship tracking</li>
   <li>Network monitoring: traffic flow analysis and congestion detection</li>
@@ -124,10 +124,9 @@ Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <
 
 <h2>Key Features</h2>
 <ul>
-  <li><b>Adaptive Hash Expansion</b> with dynamic collision detection and automatic hash space scaling for optimal memory utilization</li>
+  <li><b>Adaptive Hash Expansion</b> adds hash functions when more than 80% of cells are full, and redistributes the stored edges</li>
   <li><b>Apache Spark Integration</b> using structured streaming and batch-wise transformations for scalable distributed edge processing</li>
   <li><b>Client-Server Query Engine</b> designed to support real-time estimation of edge weights and direct reachability queries</li>
-  <li><b>Self-Optimizing Structure</b> ensuring efficient ingestion and processing of continuously evolving graph data</li>
 </ul>
 
 <hr>
@@ -136,8 +135,8 @@ Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <
 <p>The system is composed of three modular components:</p>
 <ol>
   <li><b>Adaptive Sketching Module:</b> Maintains a dynamically expanding in-memory hash structure with intelligent collision handling</li>
-  <li><b>Distributed Spark Backend:</b> Processes edge updates in batches across cluster nodes using Spark DataFrame APIs and streaming aggregators</li>
-  <li><b>Client-Server Interface:</b> Handles external query requests, provides real-time statistics, and supports concurrent sessions</li>
+  <li><b>Spark Backend:</b> reads the edge file with Spark Structured Streaming; each micro-batch is collected to the driver and inserted into one in-process index</li>
+  <li><b>Client-Server Interface:</b> handles query requests over TCP and streams statistics every 2 s (one index per server)</li>
 </ol>
 
 <hr>
@@ -147,7 +146,7 @@ Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <
   <li><b>Apache Spark</b> – Stream processing and distributed data transformations</li>
   <li><b>Python</b> – Core implementation of the adaptive sketching logic and server infrastructure</li>
   <li><b>Socket Programming</b> – TCP-based client-server communication for real-time interaction</li>
-  <li><b>Structured Streaming</b> – Incremental data ingestion with adaptive batch processing</li>
+  <li><b>Structured Streaming</b> – reads the edge file in micro-batches</li>
 </ul>
 
 <hr>
@@ -155,7 +154,7 @@ Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <
 <h2>Getting Started</h2>
 <ol>
   <li>Clone the repository:<br>
-    <pre><code>git clone https://github.com/harutoNaiz/Distributed-Graph-Stream-Processing-using-Adaptive-Hash-Sketch-on-Apache-Spark.git</code></pre>
+    <pre><code>git clone https://github.com/harutoNaiz/Distributed-Graph-Stream-Summarization-using-Pattern-and-Rank-Based-Sketch-on-Apache-Spark.git</code></pre>
   </li>
   <li>Install Spark</li>
   <li>Navigate to the server's dir and run : </li>
@@ -167,6 +166,7 @@ Given nodes <code>A</code> and <code>C</code>, returns whether the direct edge <
 
 
 <h2>Example Query</h2>
+<p>Example output from a 2025 run on a partial stream; not a committed result.</p>
 <pre><code>Client sends: 
   [SERVER] Config received:
   → Width: 1000
